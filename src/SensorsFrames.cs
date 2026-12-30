@@ -349,15 +349,15 @@ internal sealed class FrameMeter : IDisposable
             double fps = events ? series.Rate(now, out received, monitor == null) : double.NaN;
             // Fortnite gets bursts of ETW frames. Preserve a recent ETW value
             // ahead of a lower-frequency desktop flip count, only in this game.
-            if (events && lastLabel == "Fortnite")
-                fps = hold.Fortnite(fps, received, now);
-            if (double.IsNaN(fps)) {fps = DriverRate(now);received=now;}
+            bool retained=false;
+            if (events && lastLabel == "Fortnite") {
+                bool missing=double.IsNaN(fps);
+                fps=hold.PreferGame(fps,received,now);
+                retained=missing && !double.IsNaN(fps);
+            }
+            if (double.IsNaN(fps)) {fps=DriverRate(now);received=now;}
             else samples.Clear();
-            if (String.Equals(name,"codex",StringComparison.OrdinalIgnoreCase) ||
-                String.Equals(name,"chatgpt",StringComparison.OrdinalIgnoreCase))
-                fps = hold.Sparse(fps,now,received,4*Hz);
-            else if (lastLabel == "Spotify") fps = hold.Spotify(fps, now, received);
-            else if (lastLabel != "Fortnite") hold.Clear();
+            if (!retained) fps=hold.Display(fps,now,received);
             if (GetForegroundWindow() == hwnd) result.Fps = fps;
             else { result.App = ""; result.Icon = null; hold.Clear(); }
         } catch { hold.Clear(); result.Fps = double.NaN; }
@@ -397,28 +397,25 @@ internal sealed class FrameMeter : IDisposable
 // Holds only the display. A held FPS value is never a new measurement.
 internal sealed class FrameDisplay
 {
-    static readonly long HoldTicks = Stopwatch.Frequency * 23 / 10;
-    long until;
-    double saved = double.NaN;
-    internal void Clear() { saved = double.NaN; until = 0; }
-    internal double Fortnite(double rate, long received, long now) {
-        if (!double.IsNaN(rate)) {
-            saved = rate;
-            until = received + HoldTicks;
-        }
-        if (now > until) Clear();
-        return saved;
+    // Keep source preference independent of the last displayed measurement.
+    // Reusing the last game sample must not reset the idle deadline.
+    static readonly long GameTicks=Stopwatch.Frequency*23/10;
+    static readonly long IdleTicks=Stopwatch.Frequency*5;
+    long gameUntil,displayUntil;
+    double game=double.NaN,display=double.NaN;
+    internal void Clear(){game=display=double.NaN;gameUntil=displayUntil=0;}
+    internal double PreferGame(double rate,long received,long now){
+        if(!double.IsNaN(rate)){game=rate;gameUntil=received+GameTicks;}
+        if(now>=gameUntil)game=double.NaN;
+        return game;
     }
-    internal double Spotify(double rate, long now, long received=0) {
-        return Sparse(rate,now,received,HoldTicks);
-    }
-    internal double Sparse(double rate,long now,long received,long duration) {
-        if (!double.IsNaN(rate)) {
-            saved = rate;
-            until = (received==0?now:received) + duration;
+    internal double Display(double rate,long now,long received){
+        if(!double.IsNaN(rate)&&rate>0&&rate<10000){
+            display=rate;
+            displayUntil=(received>0?received:now)+IdleTicks;
         }
-        if (now >= until) Clear();
-        return saved;
+        if(now>=displayUntil)display=double.NaN;
+        return display;
     }
 }
 
