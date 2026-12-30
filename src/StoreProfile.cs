@@ -79,8 +79,9 @@ namespace DeckControl {
                 p.Website.Length>300||!Uri.TryCreate(p.Website,UriKind.Absolute,out uri)||
                 uri.HostNameType!=UriHostNameType.Dns||uri.IsLoopback||!uri.Host.Contains(".")))
                 throw new InvalidDataException("Web-Taste benötigt eine HTTPS-Adresse ohne Anmeldedaten oder Parameter.");
+            string cameraPath=p.CameraPath;
             foreach(var page in p.Layout.Pages)foreach(var k in page.Keys){
-                if(k=="web"&&p.Website==null||k=="camera"&&p.CameraPath==null)
+                if(k=="web"&&p.Website==null||k=="camera"&&cameraPath==null)
                     throw new InvalidDataException("Tastenziel fehlt.");
                 if((k=="tv"||k.StartsWith("monitor",StringComparison.Ordinal)) &&
                    (p.Display==null||k!="tv"&&k[k.Length-1]-'0'>=p.Display.HdmiSlot))
