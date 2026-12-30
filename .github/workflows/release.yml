@@ -20,7 +20,8 @@ defaults:
 
 jobs:
   build:
-    runs-on: windows-2025
+    # Validate ordinary pushes on Server 2022 and manual release builds on 2025.
+    runs-on: ${{ github.event_name == 'push' && 'windows-2022' || 'windows-2025' }}
     timeout-minutes: 15
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
