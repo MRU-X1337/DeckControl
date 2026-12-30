@@ -106,13 +106,34 @@ internal sealed class FrameMeter : IDisposable
     static bool IsClient(string app) {
         return app == "fortniteclient-win64-shipping" || app == "fortniteclient" || app == "fortnite";
     }
+    static bool IsWhatsApp(string app) {
+        return app=="whatsapp.root" || app=="whatsapp" || app=="whatsappdesktop" || app=="whatsapp.beta";
+    }
+    static bool RenderCandidate(string app,string exe,bool fortnite,bool whatsapp) {
+        return exe==app || (fortnite && IsFortnite(exe)) || (whatsapp && IsWhatsApp(exe)) ||
+            ((whatsapp || app=="ms-teams" || app=="teams") && exe=="msedgewebview2");
+    }
+    // A cold WhatsApp launch can create its renderer after the window.
+    // Retry twice until the first reading, then use the normal refresh period.
+    long ownerStart;
+    int ownerRetry;
+    void BeginOwners(string app,long now) {
+        ownerStart=now;
+        ownerRetry=IsWhatsApp(app.ToLowerInvariant()) ? 2 : 0;
+    }
+    bool RetryOwners(long now) {
+        if (ownerRetry==0 || now-ownerStart<(ownerRetry==2?3:9)*Hz/10) return false;
+        ownerRetry--;
+        return true;
+    }
     static HashSet<uint> FindOwners(uint pid, string processName) {
         HashSet<uint> owners = new HashSet<uint>();
         if (pid == 0) return owners;
         owners.Add(pid);
         string app = processName.ToLowerInvariant();
         bool fortnite = IsFortnite(app);
-        if (!fortnite) switch (app) {
+        bool whatsapp=IsWhatsApp(app);
+        if (!fortnite && !whatsapp) switch (app) {
             case "chrome": case "msedge": case "brave": case "firefox": case "opera":
             case "ms-teams": case "teams": case "discord": case "codex": case "chatgpt":
             case "spotify": case "vivaldi": case "code": break;
@@ -125,8 +146,7 @@ internal sealed class FrameMeter : IDisposable
             Entry item = new Entry { size = (uint)Marshal.SizeOf(typeof(Entry)) };
             if (Process32First(h, ref item)) do {
                 string exe = Path.GetFileNameWithoutExtension(item.exe ?? "").ToLowerInvariant();
-                if (exe == app || (fortnite && IsFortnite(exe)) ||
-                    ((app == "ms-teams" || app == "teams") && exe == "msedgewebview2"))
+                if (RenderCandidate(app,exe,fortnite,whatsapp))
                     children.Add(item);
             } while (Process32Next(h, ref item));
         } finally { CloseHandle(h); }
@@ -312,10 +332,11 @@ internal sealed class FrameMeter : IDisposable
             if (hwnd != IntPtr.Zero) GetWindowThreadProcessId(hwnd, out pid);
             long now = Stopwatch.GetTimestamp();
             bool changed = pid != target || hwnd != focus;
-            bool refresh = changed || now - lastTree >= Hz * 2;
+            bool refresh = changed || RetryOwners(now) || now - lastTree >= Hz * 2;
             if (refresh) {
                 string exe = GetName(pid, out executable);
                 browser = AudioWindow.IsBrowser(exe);
+                if (changed) BeginOwners(exe,now);
                 eligible = FindOwners(pid, exe);
                 focus = hwnd; target = pid; name = exe; lastTree = now;
                 ClearHandles();
@@ -332,6 +353,10 @@ internal sealed class FrameMeter : IDisposable
                 string label;
                 byte[] image;
                 AudioWindow.GetArtwork(hwnd, name, executable, out label, out image);
+                if (label=="Codex" || String.Equals(name,"codex",StringComparison.OrdinalIgnoreCase)) {
+                    label="Codex";
+                    image=StoreProfile.LocalGraphic("apps/codex.png") ?? image;
+                }
                 if (GetForegroundWindow() != hwnd) { lastLabel=null; hold.Clear(); return; }
                 if (lastLabel != label) {
                     // Same HWND can now show another browser site. A delayed
@@ -357,6 +382,7 @@ internal sealed class FrameMeter : IDisposable
             }
             if (double.IsNaN(fps)) {fps=DriverRate(now);received=now;}
             else samples.Clear();
+            if (!double.IsNaN(fps)) ownerRetry=0;
             if (!retained) fps=hold.Display(fps,now,received);
             if (GetForegroundWindow() == hwnd) result.Fps = fps;
             else { result.App = ""; result.Icon = null; hold.Clear(); }

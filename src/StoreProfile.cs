@@ -139,6 +139,10 @@ namespace DeckControl {
             AudioWindow.ResetLogos();
             HelperOptions.Load();
         }
+        internal static byte[] LocalGraphic(string relative){
+            byte[] png;
+            return Personal && pictures.TryGetValue(relative,out png) ? png : null;
+        }
         internal static byte[] Graphic(string relative){
             byte[] png;
             relative=relative.Replace('\\','/');

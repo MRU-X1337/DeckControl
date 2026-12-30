@@ -36,6 +36,7 @@ internal sealed class AudioWindow
         return Browsers.Contains((process??"").ToLowerInvariant());
     }
     static readonly Dictionary<string,string> Brands=new Dictionary<string,string>{
+        {"whatsapp.root","whatsapp"},{"whatsapp","whatsapp"},{"whatsappdesktop","whatsapp"},{"whatsapp.beta","whatsapp"},
         {"ms-teams","teams"},{"teams","teams"},{"msteams","teams"},{"teams2","teams"},
         {"discord","discord"},{"discordptb","discord"},{"discordcanary","discord"},
         {"spotify","spotify"},{"netflix","netflix"},{"primevideo","primevideo"},{"twitch","twitch"},
@@ -49,13 +50,14 @@ internal sealed class AudioWindow
         {"codmodernwarfare","callofduty"},{"codwarzone","callofduty"},{"callofduty","callofduty"}
     };
     static readonly Dictionary<string,string> Labels=new Dictionary<string,string>{
+        {"whatsapp","WhatsApp"},
         {"teams","Teams"},{"chrome","Chrome"},{"youtube","YouTube"},{"ytmusic","YouTube Music"},
         {"netflix","Netflix"},{"twitch","Twitch"},{"primevideo","Prime Video"},{"discord","Discord"},{"spotify","Spotify"},
         {"brotato","Brotato"},{"fortnite","Fortnite"},{"counterstrike","Counter-Strike"},{"callofduty","Call of Duty"}
     };
     const RegexOptions Options=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant;
     static readonly Regex BrowserEnd=new Regex(@"\s+[-–—|·]\s+(?:google chrome|microsoft (?:edge|edge beta)|mozilla firefox|firefox|opera(?: gx)?|vivaldi|brave|chromium|arc)(?:\s+[\(\[].*?[\)\]])?$",Options);
-    static readonly Regex SiteEnd=new Regex(@"(?:^|\s+[-–—|·]\s+)(?:\(\d+\+?\)\s*)?(youtube music|youtube|twitch|netflix|spotify(?: web player)?|discord|microsoft teams|(?:amazon )?prime video)$",Options);
+    static readonly Regex SiteEnd=new Regex(@"(?:^|\s+[-–—|·]\s+)(?:\(\d+\+?\)\s*)?(youtube music|youtube|twitch|netflix|spotify(?: web player)?|discord|whatsapp(?: web)?|microsoft teams|(?:amazon )?prime video)$",Options);
     static readonly Regex ProfileSuffix=new Regex(@"\s+[-–—|·]\s+(?:(?:profil(?:e)?|person)\s+\d+|arbeit|privat|persönlich|personal|work|inkognito|incognito|inprivate)$",Options);
     // Match game executables, not arbitrary tab titles, other games' launchers or shared anti-cheat tools.
     static readonly Regex FortniteClient=new Regex(@"^fortniteclient-win64-shipping(?:[_-](?:eac(?:_eos)?|be|eos|eac_eos_shipping))$",Options);
@@ -74,6 +76,7 @@ internal sealed class AudioWindow
         Match m=SiteEnd.Match(t);
         if(m.Success) {
             switch(m.Groups[1].Value.ToLowerInvariant()) {
+                case "whatsapp web": return "whatsapp";
                 case "youtube music": return "ytmusic";
                 case "microsoft teams": return "teams";
                 case "amazon prime video": case "prime video": return "primevideo";
