@@ -1,0 +1,51 @@
+{
+  "Format": 2,
+  "Layout": {
+    "StartPage": 1,
+    "RememberPage": false,
+    "SleepMinutes": 15,
+    "Background": "#141B26",
+    "Pages": [
+      {
+        "Name": "Überblick",
+        "Keys": [
+          "cpu",
+          "ram",
+          "weather",
+          "spotify",
+          "gpu",
+          "fps",
+          "",
+          ""
+        ],
+        "Dials": [
+          "master",
+          "focus",
+          "spotify",
+          ""
+        ]
+      },
+      {
+        "Name": "Anrufe",
+        "Keys": [
+          "teams",
+          "teamsmute",
+          "teamsshare",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "Dials": [
+          "teams",
+          "master",
+          "",
+          "focus"
+        ]
+      }
+    ]
+  },
+  "WeatherEnabled": false,
+  "Codex": false
+}

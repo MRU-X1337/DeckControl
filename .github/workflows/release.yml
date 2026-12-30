@@ -1,0 +1,142 @@
+name: DeckControl Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Request manual SignPath approval for this reviewed main build
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      config: ${{ steps.check.outputs.config }}
+      example: ${{ steps.check.outputs.example }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Compile
+        run: ./build.ps1
+      - name: Test without hardware
+        run: ./test.ps1
+      - name: Check portable package
+        id: check
+        run: |
+          $expected = 'DeckControl.exe', 'DeckControl.exe.config', 'example.json'
+          $items = @(Get-ChildItem -LiteralPath out -Force)
+          if ($items.Count -ne 3 -or (Compare-Object $expected $items.Name -CaseSensitive)) {
+            throw 'Unexpected build output'
+          }
+          foreach ($item in $items) {
+            if ($item.PSIsContainer -or $item.LinkType -or !$item.Length) { throw 'Expected regular files' }
+          }
+          $info = (Get-Item -LiteralPath out/DeckControl.exe).VersionInfo
+          if ($info.ProductName -cne 'DeckControl' -or $info.ProductVersion -ne '2.2.0.0' -or $info.FileVersion -ne '2.2.0.0') {
+            throw 'Product metadata does not match signpath.xml'
+          }
+          "config=$((Get-FileHash out/DeckControl.exe.config).Hash)" >> $env:GITHUB_OUTPUT
+          "example=$((Get-FileHash out/example.json).Hash)" >> $env:GITHUB_OUTPUT
+      - name: Save unsigned test build
+        if: github.event_name != 'pull_request'
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DeckControl-unsigned-${{ github.run_attempt }}
+          path: |
+            out/DeckControl.exe
+            out/DeckControl.exe.config
+            out/example.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # Configure the signpath environment for protected main only. Keep the token
+  # there, separate from the build. No project code runs in this job.
+  sign:
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.sign &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      !github.event.repository.fork && github.run_attempt == '1' &&
+      vars.SIGNPATH_ENABLED == 'true'
+    runs-on: windows-2025
+    environment: signpath
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require project configuration
+        env:
+          TOKEN_SET: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+          SIGNER_SHA256: ${{ vars.SIGNPATH_SIGNER_SHA256 }}
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          if ($env:TOKEN_SET -ne 'true' -or !$env:ORGANIZATION -or !$env:PROJECT -or !$env:POLICY -or
+              $env:SIGNER_SHA256 -notmatch '^[a-f0-9]{64}$') {
+            throw 'Configure SignPath and the approved certificate SHA256 fingerprint first'
+          }
+      - name: Request signature and wait for human approval
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: Verify the response before saving
+        env:
+          SIGNER_SHA256: ${{ vars.SIGNPATH_SIGNER_SHA256 }}
+          EXPECTED_CONFIG: ${{ needs.build.outputs.config }}
+          EXPECTED_EXAMPLE: ${{ needs.build.outputs.example }}
+        run: |
+          $expected = 'DeckControl.exe', 'DeckControl.exe.config', 'example.json'
+          $items = @(Get-ChildItem -LiteralPath signed -Force)
+          if ($items.Count -ne 3 -or (Compare-Object $expected $items.Name -CaseSensitive)) {
+            throw 'Unexpected signed output'
+          }
+          foreach ($item in $items) {
+            if ($item.PSIsContainer -or $item.LinkType -or !$item.Length) { throw 'Expected regular files' }
+          }
+          if ((Get-FileHash signed/DeckControl.exe.config).Hash -ne $env:EXPECTED_CONFIG -or
+              (Get-FileHash signed/example.json).Hash -ne $env:EXPECTED_EXAMPLE) {
+            throw 'Configuration or example has changed'
+          }
+          $sig = Get-AuthenticodeSignature -LiteralPath signed/DeckControl.exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or
+              $sig.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256) -ne $env:SIGNER_SHA256) {
+            throw 'Signature or signer did not match'
+          }
+          $info = (Get-Item -LiteralPath signed/DeckControl.exe).VersionInfo
+          if ($info.ProductName -cne 'DeckControl' -or $info.ProductVersion -ne '2.2.0.0' -or $info.FileVersion -ne '2.2.0.0') {
+            throw 'Unexpected signed executable metadata'
+          }
+      - name: Save verified build for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DeckControl-signed
+          path: |
+            signed/DeckControl.exe
+            signed/DeckControl.exe.config
+            signed/example.json
+          if-no-files-found: error
+          retention-days: 7

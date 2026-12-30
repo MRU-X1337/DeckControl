@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Configure this as the SignPath project's default artifact configuration.
+     The GitHub artifact is a ZIP. Only the application receives a signature. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="DeckControl.exe" product-name="DeckControl"
+             product-version="2.2.0.0" file-version="2.2.0.0">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
