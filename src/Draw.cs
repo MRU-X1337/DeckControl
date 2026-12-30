@@ -50,7 +50,7 @@ namespace DeckControl {
         }
         public void Dispose(){
             foreach(var img in images.Values)img.Dispose();
-            foreach(var f in fonts.Values)f.Dispose();
+            foreach(var f in fonts.Values){var family=f.FontFamily;f.Dispose();family.Dispose();}
             Trim();keyCanvas.Dispose();stripCanvas.Dispose();encoded.Dispose();
             format.Dispose();jpegParams.Dispose();
         }
@@ -82,7 +82,9 @@ namespace DeckControl {
                 f=ui?new Font(bold?"Segoe UI Semibold":"Segoe UI",size,FontStyle.Regular,GraphicsUnit.Pixel):
                   new Font("Arial",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
                 fonts.Add(key,f);
-                using(var family=f.FontFamily)ascents.Add(f,f.Size*family.GetCellAscent(f.Style)/family.GetEmHeight(f.Style));
+                // .NET Framework reuses this FontFamily when drawing outlined labels.
+                var family=f.FontFamily;
+                ascents.Add(f,f.Size*family.GetCellAscent(f.Style)/family.GetEmHeight(f.Style));
             }
             return f;
         }
@@ -134,9 +136,8 @@ namespace DeckControl {
             float len=g.MeasureString(value,f,10000,format).Width;
             if(len>limit){size=(int)(size*limit/len);f=Face(size);len=g.MeasureString(value,f,10000,format).Width;}
             using(var path=new GraphicsPath())
-            using(var family=f.FontFamily)
             using(var pen=new Pen(Color.Black,2){LineJoin=LineJoin.Round}){
-                path.AddString(value,family,(int)f.Style,f.Size,new PointF((float)Math.Round(72-len/2),(float)Math.Round(136-ascents[f])),format);
+                path.AddString(value,f.FontFamily,(int)f.Style,f.Size,new PointF((float)Math.Round(72-len/2),(float)Math.Round(136-ascents[f])),format);
                 g.DrawPath(pen,path);g.FillPath(Brushes.White,path);
             }
         }
